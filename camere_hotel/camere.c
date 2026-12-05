@@ -2,469 +2,165 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct LocParcare {
-    int id;
-    int esteVIP;            // 1 = loc VIP, 0 = loc Standard
-    int ocupat;             // 1 = ocupat, 0 = liber
-    char numarMasina[20];
+typedef struct Camera {
+    int numar;              // ex: 101, 501
+    int etaj;               // calculat automat: numar / 100
+    int esteVIP;            // 1 = Penthouse/VIP, 0 = Standard
+    int ocupata;            // 1 = ocupata, 0 = libera
     char numeOaspete[30];
-    int oaspeteVIP;         // 1 = VIP, 0 = Normal
-    struct LocParcare *next;
-} LocParcare;
+    struct Camera *stanga;
+    struct Camera *dreapta;
+} Camera;
 
-typedef struct MasinaUrgenta {
-    char numarMasina[20];
-    char numeOaspete[30];
-    struct MasinaUrgenta *next;
-} MasinaUrgenta;
-
-typedef struct Bagaj {
-    int camera;
-    char descriere[40];
-    int prioritate;         // 1 = VIP, 2 = Urgent/Fragil, 3 = Standard
-    struct Bagaj *next;
-} Bagaj;
-
-typedef struct {
-    Bagaj *prim;
-    Bagaj *ultim;
-} Coada;
-
-typedef struct Majordom {
-    int id;
-    int bagajeLivrate;
-    struct Majordom *next;
-} Majordom;
-
-void afiseazaTitlu(const char *titlu) {
+void afiseazaTitluCamere(const char *titlu) {
     printf("\n====================================================================\n");
     printf("  %s\n", titlu);
     printf("====================================================================\n");
 }
 
-/* ==========================================
-   3. PARCAREA DE AFARĂ DE URGENȚĂ (Stivă)
-   ========================================== */
-
-void pushUrgenta(MasinaUrgenta **varf, char *nr, char *nume) {
-    MasinaUrgenta *nou = (MasinaUrgenta*)malloc(sizeof(MasinaUrgenta));
-    strcpy(nou->numarMasina, nr);
-    strcpy(nou->numeOaspete, nume);
-    nou->next = *varf;
-    *varf = nou;
-}
-
-MasinaUrgenta* popUrgenta(MasinaUrgenta **varf) {
-    if (*varf == NULL) return NULL;
-    MasinaUrgenta *temp = *varf;
-    *varf = (*varf)->next;
-    return temp;
-}
-
-void afiseazaUrgenta(MasinaUrgenta *varf) {
-    afiseazaTitlu("PARCARE DE AFARA DE URGENTA (STIVA - LIFO)");
-    if (varf == NULL) {
-        printf("  (Nicio masina in parcarea de afara)\n");
-        return;
-    }
-    printf("+-----+----------------------+-----------------+\n");
-    printf("| Poz | Oaspete              | Nr. Masina      |\n");
-    printf("+-----+----------------------+-----------------+\n");
-    int poz = 1;
-    for (MasinaUrgenta *p = varf; p != NULL; p = p->next) {
-        printf("| %-3d | %-20s | %-15s |\n", poz++, p->numeOaspete, p->numarMasina);
-    }
-    printf("+-----+----------------------+-----------------+\n");
-}
-
-/* ==========================================
-   4. PARCAREA SUBTERANĂ (Listă Simplă)
-   ========================================== */
-
-LocParcare* adaugaLoc(LocParcare *head, int id, int esteVIP) {
-    LocParcare *nou = (LocParcare*)malloc(sizeof(LocParcare));
-    nou->id = id;
+Camera* creeazaCamera(int numar, int esteVIP) {
+    Camera *nou = (Camera*)malloc(sizeof(Camera));
+    nou->numar = numar;
+    nou->etaj = numar / 100;
     nou->esteVIP = esteVIP;
-    nou->ocupat = 0;
-    nou->oaspeteVIP = 0;
-    strcpy(nou->numarMasina, "-");
+    nou->ocupata = 0;
     strcpy(nou->numeOaspete, "-");
-    nou->next = NULL;
-
-    if (head == NULL) return nou;
-
-    LocParcare *temp = head;
-    while (temp->next != NULL) temp = temp->next;
-    temp->next = nou;
-    return head;
+    nou->stanga = NULL;
+    nou->dreapta = NULL;
+    return nou;
 }
 
-LocParcare* creeazaParcare(int nrVIP, int nrStandard) {
-    LocParcare *head = NULL;
-    int id = 1;
-    for (int i = 0; i < nrVIP; i++)      head = adaugaLoc(head, id++, 1);
-    for (int i = 0; i < nrStandard; i++) head = adaugaLoc(head, id++, 0);
-    return head;
+// Inserare recursiva in arbore dupa numarul camerei
+Camera* insereazaCamera(Camera *rad, int numar, int esteVIP) {
+    if (rad == NULL) return creeazaCamera(numar, esteVIP);
+
+    if (numar < rad->numar)
+        rad->stanga = insereazaCamera(rad->stanga, numar, esteVIP);
+    else if (numar > rad->numar)
+        rad->dreapta = insereazaCamera(rad->dreapta, numar, esteVIP);
+
+    return rad;
 }
 
-int existaVIPInParcare(LocParcare *head) {
-    for (LocParcare *p = head; p != NULL; p = p->next) {
-        if (p->ocupat && p->oaspeteVIP) return 1;
-    }
-    return 0;
+// Cautare rapida O(log n) dupa numarul camerei
+Camera* cautaCamera(Camera *rad, int numar) {
+    if (rad == NULL || rad->numar == numar) return rad;
+    if (numar < rad->numar) return cautaCamera(rad->stanga, numar);
+    return cautaCamera(rad->dreapta, numar);
 }
 
-void ocupaLoc(LocParcare *loc, char *nr, char *nume, int esteVIP) {
-    loc->ocupat = 1;
-    loc->oaspeteVIP = esteVIP;
-    strcpy(loc->numarMasina, nr);
-    strcpy(loc->numeOaspete, nume);
+// Cauta o camera VIP libera de sus in jos (parcurgere DRS: etajele mari primele)
+Camera* gasesteCameraVIP(Camera *rad) {
+    if (rad == NULL) return NULL;
+    Camera *gasit = gasesteCameraVIP(rad->dreapta);
+    if (gasit != NULL) return gasit;
+    if (rad->esteVIP && !rad->ocupata) return rad;
+    return gasesteCameraVIP(rad->stanga);
 }
 
-void elibereazaLoc(LocParcare *loc) {
-    loc->ocupat = 0;
-    loc->oaspeteVIP = 0;
-    strcpy(loc->numarMasina, "-");
-    strcpy(loc->numeOaspete, "-");
+// Cauta o camera Standard libera de jos in sus (parcurgere SRD: etajele mici primele)
+Camera* gasesteCameraStandard(Camera *rad) {
+    if (rad == NULL) return NULL;
+    Camera *gasit = gasesteCameraStandard(rad->stanga);
+    if (gasit != NULL) return gasit;
+    if (!rad->esteVIP && !rad->ocupata) return rad;
+    return gasesteCameraStandard(rad->dreapta);
 }
 
-void parcheazaMasina(LocParcare *head, MasinaUrgenta **urgenta, char *nr, char *nume, int esteVIP) {
-    LocParcare *p;
+void cazeazaOaspete(Camera *rad, char *nume, int esteVIP) {
+    Camera *cam = esteVIP ? gasesteCameraVIP(rad) : gasesteCameraStandard(rad);
 
-    if (esteVIP) {
-        // 1. Loc VIP liber
-        for (p = head; p != NULL; p = p->next) {
-            if (p->esteVIP && !p->ocupat) {
-                ocupaLoc(p, nr, nume, 1);
-                printf("  %-14s | %-15s (%s) -> Loc VIP #%d\n", "[VIP]", nume, nr, p->id);
-                return;
-            }
-        }
-
-        // 2. Loc VIP ocupat de un oaspete Normal (din upgrade) -> îl relocăm
-        for (p = head; p != NULL; p = p->next) {
-            if (p->esteVIP && p->ocupat && !p->oaspeteVIP) {
-                LocParcare *stdLiber = NULL;
-                for (LocParcare *q = head; q != NULL; q = q->next) {
-                    if (!q->esteVIP && !q->ocupat) {
-                        stdLiber = q;
-                        break;
-                    }
-                }
-                if (stdLiber != NULL) {
-                    ocupaLoc(stdLiber, p->numarMasina, p->numeOaspete, 0);
-                    printf("  %-14s | %-15s mutat: VIP #%d -> STD #%d\n",
-                           "[RELOCARE]", p->numeOaspete, p->id, stdLiber->id);
-                } else {
-                    pushUrgenta(urgenta, p->numarMasina, p->numeOaspete);
-                    printf("  %-14s | %-15s mutat: VIP #%d -> AFARA\n",
-                           "[URGENTA]", p->numeOaspete, p->id);
-                }
-                ocupaLoc(p, nr, nume, 1);
-                printf("  %-14s | %-15s (%s) -> Loc VIP #%d\n", "[VIP]", nume, nr, p->id);
-                return;
-            }
-        }
-
-        // 3. Toate locurile VIP sunt pline cu VIP -> căutăm loc Standard liber
-        for (p = head; p != NULL; p = p->next) {
-            if (!p->esteVIP && !p->ocupat) {
-                ocupaLoc(p, nr, nume, 1);
-                printf("  %-14s | %-15s (%s) -> Loc STD #%d\n", "[VIP-EXTINS]", nume, nr, p->id);
-                return;
-            }
-        }
-
-        // 4. PROTOCOL DE URGENȚĂ: Eliberăm imediat 2 locuri Standard ocupate de Normali
-        int eliberate = 0;
-        LocParcare *primulLocEliberat = NULL;
-        printf("  %-14s | Prea multi VIP -> se elibereaza 2 locuri STD:\n", "[ALERTA VIP]");
-
-        for (p = head; p != NULL && eliberate < 2; p = p->next) {
-            if (!p->esteVIP && p->ocupat && !p->oaspeteVIP) {
-                pushUrgenta(urgenta, p->numarMasina, p->numeOaspete);
-                printf("  %-14s |   -> %-15s mutat: STD #%d -> AFARA\n",
-                       "", p->numeOaspete, p->id);
-                elibereazaLoc(p);
-                if (primulLocEliberat == NULL) primulLocEliberat = p;
-                eliberate++;
-            }
-        }
-
-        if (primulLocEliberat != NULL) {
-            ocupaLoc(primulLocEliberat, nr, nume, 1);
-            printf("  %-14s | %-15s (%s) -> Loc eliberat #%d\n",
-                   "[VIP-URGENTA]", nume, nr, primulLocEliberat->id);
-            return;
-        }
+    if (cam != NULL) {
+        cam->ocupata = 1;
+        strcpy(cam->numeOaspete, nume);
+        printf("  %-14s | %-15s -> Camera #%d (Etaj %d, %s)\n",
+               esteVIP ? "[CAZARE VIP]" : "[CAZARE STD]",
+               nume, cam->numar, cam->etaj, cam->esteVIP ? "VIP" : "STD");
     } else {
-        // Oaspete Normal -> Upgrade VIP dacă nu există VIP în parcare
-        if (!existaVIPInParcare(head)) {
-            for (p = head; p != NULL; p = p->next) {
-                if (p->esteVIP && !p->ocupat) {
-                    ocupaLoc(p, nr, nume, 0);
-                    printf("  %-14s | %-15s (%s) -> Loc VIP #%d\n", "[UPGRADE VIP]", nume, nr, p->id);
-                    return;
-                }
-            }
-        }
-        // Loc Standard liber
-        for (p = head; p != NULL; p = p->next) {
-            if (!p->esteVIP && !p->ocupat) {
-                ocupaLoc(p, nr, nume, 0);
-                printf("  %-14s | %-15s (%s) -> Loc STD #%d\n", "[STANDARD]", nume, nr, p->id);
-                return;
-            }
-        }
+        printf("  %-14s | Nu mai exista camere libere pentru %s!\n", "[PLIN]", nume);
     }
-
-    // Subteran plin -> Stiva de afară
-    pushUrgenta(urgenta, nr, nume);
-    printf("  %-14s | %-15s (%s) -> Parcare AFARA\n", "[AFARA]", nume, nr);
 }
 
-void pleacaMasina(LocParcare *head, MasinaUrgenta **urgenta, char *nr) {
-    LocParcare *loc = head;
-    while (loc != NULL) {
-        if (loc->ocupat && strcmp(loc->numarMasina, nr) == 0) break;
-        loc = loc->next;
-    }
-
-    if (loc == NULL) {
-        printf("  %-14s | Masina %s nu este in subteran.\n", "[EROARE]", nr);
+void checkoutOaspete(Camera *rad, int numar) {
+    Camera *cam = cautaCamera(rad, numar);
+    if (cam == NULL || !cam->ocupata) {
+        printf("  %-14s | Camera #%d nu exista sau este deja libera.\n", "[EROARE]", numar);
         return;
     }
-
-    printf("  %-14s | %-15s (%s) a eliberat Loc #%d [%s]\n",
-           "[PLECARE]", loc->numeOaspete, loc->numarMasina, loc->id, loc->esteVIP ? "VIP" : "STD");
-    elibereazaLoc(loc);
-
-    // Promovăm un VIP de pe Standard dacă s-a eliberat un loc VIP
-    if (loc->esteVIP) {
-        for (LocParcare *p = head; p != NULL; p = p->next) {
-            if (!p->esteVIP && p->ocupat && p->oaspeteVIP) {
-                ocupaLoc(loc, p->numarMasina, p->numeOaspete, 1);
-                printf("  %-14s |   -> %-15s promovat: STD #%d -> VIP #%d\n",
-                       "[PROMOVARE]", p->numeOaspete, p->id, loc->id);
-                elibereazaLoc(p);
-                loc = p;
-                break;
-            }
-        }
-    }
-
-    // Aducem prima mașină din stiva de afară pe locul rămas liber
-    MasinaUrgenta *m = popUrgenta(urgenta);
-    if (m != NULL) {
-        ocupaLoc(loc, m->numarMasina, m->numeOaspete, 0);
-        printf("  %-14s |   -> %-15s (%s) adus de AFARA pe Loc #%d\n",
-               "[REVENIRE]", m->numeOaspete, m->numarMasina, loc->id);
-        free(m);
-    }
-}
-
-void afiseazaParcare(LocParcare *head) {
-    afiseazaTitlu("STARE PARCARE SUBTERANA (LISTA SIMPLA)");
-    printf("+-----+-----+--------+------------------+-----------------+--------+\n");
-    printf("| Loc | Tip | Status | Oaspete          | Nr. Masina      | Grad   |\n");
-    printf("+-----+-----+--------+------------------+-----------------+--------+\n");
-    for (LocParcare *p = head; p != NULL; p = p->next) {
-        printf("| #%-2d | %-3s | %-6s | %-16s | %-15s | %-6s |\n",
-               p->id,
-               p->esteVIP ? "VIP" : "STD",
-               p->ocupat ? "OCUPAT" : "LIBER",
-               p->numeOaspete,
-               p->numarMasina,
-               p->ocupat ? (p->oaspeteVIP ? "VIP" : "Normal") : "-");
-    }
-    printf("+-----+-----+--------+------------------+-----------------+--------+\n");
+    printf("  %-14s | %-15s a eliberat Camera #%d (Etaj %d)\n",
+           "[CHECKOUT]", cam->numeOaspete, cam->numar, cam->etaj);
+    cam->ocupata = 0;
+    strcpy(cam->numeOaspete, "-");
 }
 
 /* ==========================================
-   5. BAGAJE (3 Cozi pe Priorități)
+   5. AFISARE IN-ORDINE (SORTAT PE ETAJE)
    ========================================== */
 
-void initCoada(Coada *c) {
-    c->prim = NULL;
-    c->ultim = NULL;
+void afiseazaCamereRec(Camera *rad) {
+    if (rad == NULL) return;
+    afiseazaCamereRec(rad->stanga);
+    printf("| #%-5d | %-4d | %-3s | %-6s | %-20s |\n",
+           rad->numar,
+           rad->etaj,
+           rad->esteVIP ? "VIP" : "STD",
+           rad->ocupata ? "OCUPAT" : "LIBER",
+           rad->numeOaspete);
+    afiseazaCamereRec(rad->dreapta);
 }
 
-void adaugaBagaj(Coada *c, int camera, char *descriere, int prioritate) {
-    Bagaj *nou = (Bagaj*)malloc(sizeof(Bagaj));
-    nou->camera = camera;
-    strcpy(nou->descriere, descriere);
-    nou->prioritate = prioritate;
-    nou->next = NULL;
-
-    if (c->ultim == NULL) {
-        c->prim = c->ultim = nou;
-    } else {
-        c->ultim->next = nou;
-        c->ultim = nou;
-    }
+void afiseazaHotel(Camera *rad) {
+    afiseazaTitluCamere("STARE CAMERE HOTEL (ARBORE BINAR - SORTAT PE ETAJE)");
+    printf("+--------+------+-----+--------+----------------------+\n");
+    printf("| Camera | Etaj | Tip | Status | Oaspete              |\n");
+    printf("+--------+------+-----+--------+----------------------+\n");
+    afiseazaCamereRec(rad);
+    printf("+--------+------+-----+--------+----------------------+\n");
 }
 
-Bagaj* scoateBagaj(Coada *c) {
-    if (c->prim == NULL) return NULL;
-    Bagaj *temp = c->prim;
-    c->prim = c->prim->next;
-    if (c->prim == NULL) c->ultim = NULL;
-    return temp;
+void elibereazaArbore(Camera *rad) {
+    if (rad == NULL) return;
+    elibereazaArbore(rad->stanga);
+    elibereazaArbore(rad->dreapta);
+    free(rad);
 }
 
 /* ==========================================
-   6. MAJORDOMI (Listă Circulară)
+   6. MAIN (Rulare independenta)
    ========================================== */
-
-Majordom* creeazaMajordomi(int nr) {
-    if (nr <= 0) return NULL;
-    Majordom *head = NULL, *ultim = NULL;
-
-    for (int i = 1; i <= nr; i++) {
-        Majordom *nou = (Majordom*)malloc(sizeof(Majordom));
-        nou->id = i;
-        nou->bagajeLivrate = 0;
-        if (head == NULL) {
-            head = ultim = nou;
-        } else {
-            ultim->next = nou;
-            ultim = nou;
-        }
-    }
-    ultim->next = head;
-    return head;
-}
-
-// Procesează o coadă de bagaje și rotește majordomul curent
-void proceseazaCoada(Majordom **curent, Coada *c, const char *eticheta) {
-    Bagaj *b;
-    while ((b = scoateBagaj(c)) != NULL) {
-        printf("|   #%-5d | %-12s | %-6d | %-22s |\n",
-               (*curent)->id, eticheta, b->camera, b->descriere);
-        (*curent)->bagajeLivrate++;
-        *curent = (*curent)->next;
-        free(b);
-    }
-}
-
-void livreazaBagaje(Majordom *curent, Coada *coadaVIP, Coada *coadaUrgent, Coada *coadaStandard) {
-    if (curent == NULL) return;
-    afiseazaTitlu("LIVRARE BAGAJE PE PRIORITATI (1-VIP, 2-URGENT, 3-STANDARD)");
-
-    printf("+----------+--------------+--------+------------------------+\n");
-    printf("| Majordom | Prioritate   | Camera | Descriere Bagaj        |\n");
-    printf("+----------+--------------+--------+------------------------+\n");
-
-    proceseazaCoada(&curent, coadaVIP,      "1 - VIP");
-    proceseazaCoada(&curent, coadaUrgent,   "2 - URGENT");
-    proceseazaCoada(&curent, coadaStandard, "3 - STANDARD");
-
-    printf("+----------+--------------+--------+------------------------+\n");
-}
-
-void afiseazaMajordomi(Majordom *head) {
-    if (head == NULL) return;
-    afiseazaTitlu("RAPORT ACTIVITATE MAJORDOMI");
-    printf("+--------------+----------------+\n");
-    printf("| Majordom     | Bagaje Livrate |\n");
-    printf("+--------------+----------------+\n");
-    Majordom *p = head;
-    do {
-        printf("| Majordom #%-2d | %-14d |\n", p->id, p->bagajeLivrate);
-        p = p->next;
-    } while (p != head);
-    printf("+--------------+----------------+\n");
-}
-
-/* ==========================================
-   7. ELIBERARE MEMORIE & MAIN
-   ========================================== */
-
-void elibereazaParcare(LocParcare *head) {
-    while (head != NULL) {
-        LocParcare *temp = head;
-        head = head->next;
-        free(temp);
-    }
-}
-
-void elibereazaUrgenta(MasinaUrgenta *varf) {
-    while (varf != NULL) {
-        MasinaUrgenta *temp = varf;
-        varf = varf->next;
-        free(temp);
-    }
-}
-
-void elibereazaMajordomi(Majordom *head) {
-    if (head == NULL) return;
-    Majordom *p = head->next;
-    while (p != head) {
-        Majordom *temp = p;
-        p = p->next;
-        free(temp);
-    }
-    free(head);
-}
 
 int main() {
-    FILE *f = fopen("date.txt", "r");
+    FILE *f = fopen("camere.txt", "r");
     if (f == NULL) {
-        printf("Eroare: Nu s-a gasit fisierul 'date.txt'!\n");
+        printf("Eroare: Nu s-a gasit fisierul 'camere.txt'!\n");
         return 1;
     }
 
-    LocParcare *parcare = NULL;
-    MasinaUrgenta *parcareUrgenta = NULL;
-    Majordom *majordomi = NULL;
-    Coada coadaVIP, coadaUrgent, coadaStandard;
-    initCoada(&coadaVIP);
-    initCoada(&coadaUrgent);
-    initCoada(&coadaStandard);
-
-    afiseazaTitlu("JURNAL EVENIMENTE PARCARE");
+    Camera *hotel = NULL;
+    afiseazaTitluCamere("JURNAL RECEPTIE & CAZARE");
 
     char comanda[20];
     while (fscanf(f, "%19s", comanda) == 1) {
-        if (strcmp(comanda, "PARCARE") == 0) {
-            int nrVIP, nrStd;
-            fscanf(f, "%d %d", &nrVIP, &nrStd);
-            parcare = creeazaParcare(nrVIP, nrStd);
+        if (strcmp(comanda, "CAMERA") == 0) {
+            int nr, esteVIP;
+            fscanf(f, "%d %d", &nr, &esteVIP);
+            hotel = insereazaCamera(hotel, nr, esteVIP);
         }
-        else if (strcmp(comanda, "MAJORDOMI") == 0) {
+        else if (strcmp(comanda, "CAZARE") == 0) {
+            char nume[30];
+            int esteVIP;
+            fscanf(f, "%29s %d", nume, &esteVIP);
+            cazeazaOaspete(hotel, nume, esteVIP);
+        }
+        else if (strcmp(comanda, "CHECKOUT") == 0) {
             int nr;
             fscanf(f, "%d", &nr);
-            majordomi = creeazaMajordomi(nr);
-        }
-        else if (strcmp(comanda, "MASINA") == 0) {
-            char nr[20], nume[30];
-            int esteVIP;
-            fscanf(f, "%19s %29s %d", nr, nume, &esteVIP);
-            parcheazaMasina(parcare, &parcareUrgenta, nr, nume, esteVIP);
-        }
-        else if (strcmp(comanda, "PLEACA") == 0) {
-            char nr[20];
-            fscanf(f, "%19s", nr);
-            pleacaMasina(parcare, &parcareUrgenta, nr);
-        }
-        else if (strcmp(comanda, "BAGAJ") == 0) {
-            int camera, prioritate;
-            char desc[40];
-            fscanf(f, "%d %39s %d", &camera, desc, &prioritate);
-            if (prioritate == 1)      adaugaBagaj(&coadaVIP, camera, desc, 1);
-            else if (prioritate == 2) adaugaBagaj(&coadaUrgent, camera, desc, 2);
-            else                      adaugaBagaj(&coadaStandard, camera, desc, 3);
+            checkoutOaspete(hotel, nr);
         }
     }
     fclose(f);
 
-    afiseazaParcare(parcare);
-    afiseazaUrgenta(parcareUrgenta);
-    livreazaBagaje(majordomi, &coadaVIP, &coadaUrgent, &coadaStandard);
-    afiseazaMajordomi(majordomi);
-
-    elibereazaParcare(parcare);
-    elibereazaUrgenta(parcareUrgenta);
-    elibereazaMajordomi(majordomi);
+    afiseazaHotel(hotel);
+    elibereazaArbore(hotel);
     return 0;
 }
